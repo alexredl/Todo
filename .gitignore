@@ -1,0 +1,11 @@
+# build files and final executable
+/build/
+*.exe
+*.pdb
+*.ilk
+
+# local shortcuts (contain machine-specific paths)
+*.lnk
+
+# Visual Studio
+.vs/

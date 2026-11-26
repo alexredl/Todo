@@ -1,0 +1,16 @@
+// icons from https://icon-icons.com/pack/Pointer-solid/4322
+#include "resource.h"
+
+ID_ICON_APP			ICON	"icons\\notes.ico"
+ID_ICON_PLUS		ICON	"icons\\plus_#8C8C8C.ico"
+ID_ICON_DONE		ICON	"icons\\done_#9BC437.ico"
+ID_ICON_DELETE		ICON	"icons\\delete_#CB2649.ico"
+ID_ICON_EDIT		ICON    "icons\\edit_#8C8C8C.ico"
+ID_ICON_DOWN		ICON	"icons\\down_#8C8C8C.ico"
+ID_ICON_UP			ICON	"icons\\up_#8C8C8C.ico"
+
+ID_ICON_CIRCLE_5	ICON	"icons\\circle_#EA558F.ico"
+ID_ICON_CIRCLE_4	ICON	"icons\\circle_#F39345.ico"
+ID_ICON_CIRCLE_3	ICON	"icons\\circle_#9BC437.ico"
+ID_ICON_CIRCLE_2	ICON	"icons\\circle_#00ADC1.ico"
+ID_ICON_CIRCLE_1	ICON	"icons\\circle_#685DA4.ico"
