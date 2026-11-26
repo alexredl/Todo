@@ -159,8 +159,6 @@ HWND hoverList = NULL;
 int hoverIndex = -1;
 std::wstring tooltipText;
 
-// glyphs drawn in code
-enum Glyph { GLYPH_NOTE };
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -232,16 +230,6 @@ std::wstring NowString() {
     return buf;
 }
 
-// timestamp for file names "YYYYMMDD-HHMMSS"
-std::wstring FileTimestamp() {
-    std::time_t t = std::time(nullptr);
-    std::tm lt;
-    localtime_s(&lt, &t);
-    wchar_t buf[32];
-    swprintf(buf, 32, L"%04d%02d%02d-%02d%02d%02d", lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec);
-    return buf;
-}
-
 // "YYYY-MM-DD..." -> "DD.MM.YY"
 std::wstring ShortDate(const std::wstring& s) {
     if (s.size() < 10) return L"?";
@@ -282,15 +270,14 @@ std::string ToUtf8(const std::wstring& w) {
     return s;
 }
 
-// decode bytes with a code page; strict = fail on invalid sequences
-bool DecodeBytes(const std::string& bytes, UINT codePage, bool strict, std::wstring& out) {
+// decode UTF-8, fails on invalid sequences
+bool DecodeUtf8(const std::string& bytes, std::wstring& out) {
     out.clear();
     if (bytes.empty()) return true;
-    DWORD flags = strict ? MB_ERR_INVALID_CHARS : 0;
-    int n = MultiByteToWideChar(codePage, flags, bytes.data(), (int)bytes.size(), NULL, 0);
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), (int)bytes.size(), NULL, 0);
     if (n <= 0) return false;
     out.resize(n);
-    MultiByteToWideChar(codePage, flags, bytes.data(), (int)bytes.size(), &out[0], n);
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), (int)bytes.size(), &out[0], n);
     return true;
 }
 
@@ -631,123 +618,22 @@ bool ParseData(const std::wstring& text) {
     return true;
 }
 
-// read an old .txt list (UTF-8 if valid, otherwise Windows-1252 as the old app wrote it)
-bool ReadOldLines(const std::wstring& path, std::vector<std::wstring>& lines) {
-    std::string bytes;
-    if (!ReadFileBytes(path, bytes)) return false;
-    bytes = StripUtf8Bom(bytes);
-
-    std::wstring text;
-    if (!DecodeBytes(bytes, CP_UTF8, true, text)) DecodeBytes(bytes, 1252, false, text);
-
-    lines.clear();
-    size_t start = 0;
-    while (start <= text.size()) {
-        size_t end = text.find(L'\n', start);
-        if (end == std::wstring::npos) end = text.size();
-        std::wstring line = Trim(text.substr(start, end - start));
-        if (!line.empty()) lines.push_back(line);
-        start = end + 1;
-    }
-    return true;
-}
-
-std::wstring OldFileName(const std::wstring& base, int idx) {
-    return base + L"_" + std::to_wstring(idx) + L".txt";
-}
-
-// import todo_N.txt / todone_N.txt (old format, 5 circles)
-bool MigrateOldFiles(const std::wstring& folder) {
-    std::vector<Tab> migrated;
-    bool found = false;
-
-    // old circles were laid out right to left -> circle 4 was the leftmost
-    for (int oldIdx = 4; oldIdx >= 0; oldIdx--) {
-        Tab tab;
-        tab.name = L"Tab " + std::to_wstring(5 - oldIdx);
-        tab.color = PALETTE[oldIdx].color;
-
-        std::vector<std::wstring> lines;
-        if (ReadOldLines(folder + L"\\" + OldFileName(L"todo", oldIdx), lines)) {
-            found = true;
-            for (const std::wstring& line : lines) {
-                tab.todo.push_back({ line, L"", L"", L"" });
-            }
-        }
-
-        if (ReadOldLines(folder + L"\\" + OldFileName(L"todone", oldIdx), lines)) {
-            found = true;
-            for (const std::wstring& line : lines) {
-                Task t;
-                // "[dd.mm.yy] text"
-                if (line.size() > 11 && line[0] == L'[' && line[3] == L'.' && line[6] == L'.' && line[9] == L']') {
-                    t.done = L"20" + line.substr(7, 2) + L"-" + line.substr(4, 2) + L"-" + line.substr(1, 2);
-                    t.text = Trim(line.substr(10));
-                }
-                else {
-                    t.text = line;
-                }
-                if (!t.text.empty()) tab.done.push_back(t);
-            }
-        }
-
-        migrated.push_back(tab);
-    }
-
-    if (!found) return false;
-    tabs = migrated;
-    curTab = 0;
-    showDone = false;
-    return true;
-}
-
-// move the old .txt files into a backup folder after a successful migration
-void BackupOldFiles(const std::wstring& folder) {
-    std::wstring backup = folder + L"\\old_txt_backup";
-    CreateDirectoryW(backup.c_str(), NULL);
-    for (int i = 0; i < 5; i++) {
-        for (const wchar_t* base : { L"todo", L"todone" }) {
-            std::wstring name = OldFileName(base, i);
-            std::wstring src = folder + L"\\" + name;
-            if (FileExists(src)) {
-                MoveFileExW(src.c_str(), (backup + L"\\" + name).c_str(), MOVEFILE_REPLACE_EXISTING);
-            }
-        }
-    }
-}
-
-// load data.json, or migrate the old files; returns false if the app should not start
-bool LoadOrMigrate() {
-    std::wstring folder = GetAppDataFolder();
-    if (folder.empty()) {
+// load data.json; returns false if the app should not start
+bool LoadData() {
+    std::wstring path = GetDataFilePath();
+    if (path.empty()) {
         MessageBoxW(NULL, L"Could not find the AppData folder.", L"TODO", MB_OK | MB_ICONERROR);
         return false;
     }
-    std::wstring path = folder + L"\\data.json";
 
     if (FileExists(path)) {
+        // unreadable or invalid -> don't start, the file would be overwritten on the next save
         std::string bytes;
-        if (!ReadFileBytes(path, bytes)) {
-            // don't start: we would overwrite the file with an empty list
-            MessageBoxW(NULL, (L"Could not read:\n" + path + L"\n\nIs it opened in another program?").c_str(), L"TODO", MB_OK | MB_ICONERROR);
+        std::wstring text;
+        if (!ReadFileBytes(path, bytes) || !DecodeUtf8(StripUtf8Bom(bytes), text) || !ParseData(text)) {
+            MessageBoxW(NULL, (L"Could not read:\n" + path).c_str(), L"TODO", MB_OK | MB_ICONERROR);
             return false;
         }
-
-        std::wstring text;
-        if (DecodeBytes(StripUtf8Bom(bytes), CP_UTF8, true, text) && ParseData(text)) {
-            // ok
-        }
-        else {
-            // keep the broken file, start fresh
-            std::wstring broken = folder + L"\\data.broken-" + FileTimestamp() + L".json";
-            MoveFileExW(path.c_str(), broken.c_str(), MOVEFILE_REPLACE_EXISTING);
-            MessageBoxW(NULL, (L"data.json could not be read and was renamed to:\n" + broken + L"\n\nStarting with an empty list.").c_str(),
-                        L"TODO", MB_OK | MB_ICONWARNING);
-            tabs.clear();
-        }
-    }
-    else if (MigrateOldFiles(folder)) {
-        if (SaveData()) BackupOldFiles(folder);
     }
 
     if (tabs.empty()) {
@@ -824,25 +710,6 @@ void DrawCircle(HDC hdc, int cx, int cy, int diameter, COLORREF color) {
     g.FillEllipse(&brush, cx - d / 2, cy - d / 2, d, d);
 }
 
-// small line icons drawn in code
-void DrawGlyph(HDC hdc, int cx, int cy, int size, Glyph glyph) {
-    Gdiplus::Graphics g(hdc);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-
-    float s = (float)size;
-    float x0 = cx - s / 2, y0 = cy - s / 2;
-    Gdiplus::Pen pen(Gdiplus::Color(255, 0x8C, 0x8C, 0x8C), s / 8);
-    pen.SetStartCap(Gdiplus::LineCapRound);
-    pen.SetEndCap(Gdiplus::LineCapRound);
-    pen.SetLineJoin(Gdiplus::LineJoinRound);
-
-    if (glyph == GLYPH_NOTE) {
-        // three text lines
-        g.DrawLine(&pen, x0 + s * 0.15f, y0 + s * 0.25f, x0 + s * 0.85f, y0 + s * 0.25f);
-        g.DrawLine(&pen, x0 + s * 0.15f, y0 + s * 0.50f, x0 + s * 0.85f, y0 + s * 0.50f);
-        g.DrawLine(&pen, x0 + s * 0.15f, y0 + s * 0.75f, x0 + s * 0.60f, y0 + s * 0.75f);
-    }
-}
 
 // circle bitmap with alpha (for the color menu)
 HBITMAP CreateCircleBitmap(int size, COLORREF color) {
@@ -2166,8 +2033,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, LPSTR args, int nCmdSho
         return 0;
     }
 
-    // load tasks (or migrate the old .txt files)
-    if (!LoadOrMigrate()) {
+    // load tasks
+    if (!LoadData()) {
         CloseHandle(hMutex);
         CoUninitialize();
         return 1;
