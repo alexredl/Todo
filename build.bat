@@ -53,7 +53,7 @@ cl /nologo /std:c++17 /EHsc /W3 /utf-8 /DUNICODE /D_UNICODE %CFLAGS% ^
    "%SRC%\main.cpp" "%OBJ%\resources.res" ^
    /Fe"%OUT%" ^
    /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED %LFLAGS% ^
-   user32.lib gdi32.lib shell32.lib ole32.lib comctl32.lib dwmapi.lib uxtheme.lib || goto :fail
+   user32.lib gdi32.lib shell32.lib ole32.lib comctl32.lib comdlg32.lib dwmapi.lib uxtheme.lib gdiplus.lib || goto :fail
 popd
 
 echo.

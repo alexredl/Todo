@@ -1,0 +1,36 @@
+# Builds Todo.exe on every push / pull request (downloadable as workflow artifact).
+# Pushing a version tag (e.g. v1.2.0) additionally creates a GitHub release with Todo.exe attached.
+name: Build
+
+on:
+  push:
+    branches: [ "**" ]
+    tags: [ "v*" ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to create releases
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: cmd
+        run: build.bat
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Todo
+          path: Todo.exe
+
+      - name: Create release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Todo.exe
+          generate_release_notes: true
