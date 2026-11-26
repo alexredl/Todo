@@ -751,8 +751,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, LPSTR args, int nCmdSho
     // open app
     if (!RegisterClass(&wc)) return -1;
 
+    // work area = primary screen minus taskbar (wherever it is docked)
+    RECT rcWork;
+    if (!SystemParametersInfo(SPI_GETWORKAREA, 0, &rcWork, 0)) {
+        rcWork = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+    }
+
     HWND hwnd = CreateWindowEx(WS_EX_TOPMOST, L"TODO", L"TODO", WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE,
-                               GetSystemMetrics(SM_CXSCREEN) - ScaleByDPI(NULL, 390), ScaleByDPI(NULL, 40), ScaleByDPI(NULL, 380), ScaleByDPI(NULL, 510),
+                               rcWork.right - ScaleByDPI(NULL, 390), rcWork.top + ScaleByDPI(NULL, 10), ScaleByDPI(NULL, 380), ScaleByDPI(NULL, 510),
                                NULL, NULL, hInst, (LPVOID)hInst);
 
     SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hIcons[ID_ICON_APP]);
